@@ -25,6 +25,7 @@ import {
   Trash2,
   TriangleAlert,
   FolderTree,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -200,6 +201,7 @@ const ICONS: Record<string, typeof Brain> = {
   delete: FileX,
   list: List,
   search: Globe,
+  check: ShieldCheck,
   error: TriangleAlert,
 };
 

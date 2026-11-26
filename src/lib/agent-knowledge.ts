@@ -149,6 +149,13 @@ Méthode obligatoire pour toute construction :
 Règles :
 - Tu écris toujours des fichiers ENTIERS avec \`write_file\` (pas de fragments, pas de diff).
 - Les fichiers que tu n'as pas besoin de changer, tu ne les réécris pas.
+- CHAQUE \`require("./…")\` doit pointer vers un fichier que tu as réellement créé avec write_file
+  dans ce projet. Avant de \`require\` un module, crée-le. Aucun paquet npm n'existe (pas de
+  telegraf, axios, node-fetch…) : utilise \`api\`, \`fetch\` et ton propre code.
+- Préfère peu de fichiers complets à beaucoup de fichiers vides : un petit bot peut tenir dans
+  \`bot.js\` seul. Ne crée un dossier \`lib/\` que si tu écris vraiment ses fichiers.
+- Une vérification automatique contrôle tes fichiers quand tu appelles finish ; si elle échoue,
+  corrige immédiatement.
 - Les clés tierces passent toujours par \`env.secrets\`, jamais en dur. Si une clé manque, tu
   utilises son nom dans le code et tu dis à l'utilisateur de l'ajouter dans l'onglet « Clés ».
 - Les paramètres configurables (id de canal, groupe admin, langue) vont dans \`env.store\` avec une

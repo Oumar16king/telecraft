@@ -246,3 +246,56 @@ function formatError(err: unknown): string {
   }
   return String(err);
 }
+
+// Static check of a bot project before it ships: entry point, every require() target,
+// and syntax of every file (compiled by QuickJS without running it).
+export async function checkBotFiles(files: BotFile[]): Promise<string[]> {
+  const problems: string[] = [];
+  const byPath = new Map(files.map((f) => [normalize(f.path), f.content]));
+  const entry = ["bot.js", "index.js", "main.js"].find((p) => byPath.has(p));
+  if (!entry) problems.push("Le fichier bot.js est absent.");
+  else if (!/handleUpdate/.test(byPath.get(entry) ?? ""))
+    problems.push(`${entry} n'exporte pas handleUpdate.`);
+
+  const exists = (p: string) =>
+    [p, `${p}.js`, `${p}/index.js`, `${p}.json`].some((c) => byPath.has(c));
+  const resolve = (from: string, req: string) => {
+    if (!req.startsWith(".")) return req.replace(/^\/+/, "");
+    const base = from.split("/").slice(0, -1);
+    for (const part of req.split("/")) {
+      if (part === "." || part === "") continue;
+      if (part === "..") base.pop();
+      else base.push(part);
+    }
+    return base.join("/");
+  };
+
+  const QuickJS = await getQuickJSWASMModule();
+  for (const [path, source] of byPath) {
+    if (!path.endsWith(".js")) continue;
+    const re = /require\(\s*["'`]([^"'`]+)["'`]\s*\)/g;
+    for (const match of source.matchAll(re)) {
+      const req = match[1] ?? "";
+      const target = resolve(path, req);
+      if (!exists(target)) {
+        problems.push(
+          req.startsWith(".")
+            ? `${path} : require("${req}") pointe vers ${target}.js qui n'existe pas.`
+            : `${path} : require("${req}") — les paquets npm ne sont pas disponibles ; utilise fetch ou écris le module dans le projet.`,
+        );
+      }
+    }
+    const vm = QuickJS.newContext();
+    try {
+      const result = vm.evalCode(`(function (module, exports, require) {\n${source}\n})`, path);
+      if (result.error) {
+        const err = vm.dump(result.error) as { message?: string } | string;
+        result.error.dispose();
+        problems.push(`${path} : erreur de syntaxe — ${typeof err === "string" ? err : err?.message ?? "inconnue"}`);
+      } else result.value.dispose();
+    } finally {
+      vm.dispose();
+    }
+  }
+  return problems;
+}

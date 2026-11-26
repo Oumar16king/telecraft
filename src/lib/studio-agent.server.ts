@@ -2,6 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { systemPrompt } from "./agent-knowledge";
+import { checkBotFiles } from "./bot-runtime.server";
 import { streamAssistantTurn, openRouterChat, type ChatMessage } from "./openrouter.server";
 
 export type AgentEvent =
@@ -145,6 +146,7 @@ export async function* runAgent(ctx: Ctx): AsyncGenerator<AgentEvent> {
   };
 
   const files = await loadFiles();
+  const initialProblems = files.length ? await checkBotFiles(files) : [];
   const { data: secrets } = await supabase.from("bot_secrets").select("key").eq("bot_id", botId);
   const { data: history } = await supabase
     .from("studio_messages")
@@ -159,7 +161,11 @@ Description : ${bot.description ?? "—"}
 Connexion Telegram : ${bot.webhook_status === "active" ? "en ligne" : "hors ligne"}
 Clés disponibles dans env.secrets : ${(secrets ?? []).map((s) => s.key).join(", ") || "aucune"}
 Fichiers existants :
-${files.length ? files.map((f) => `- ${f.path} (${f.content.length} caractères)`).join("\n") : "(projet vide — crée bot.js)"}`;
+${files.length ? files.map((f) => `- ${f.path} (${f.content.length} caractères)`).join("\n") : "(projet vide — crée bot.js)"}${
+    initialProblems.length
+      ? `\n\n# PROBLÈMES ACTUELS DU PROJET (le bot plante en production à cause de ça)\n${initialProblems.map((p) => `- ${p}`).join("\n")}\nSi l'utilisateur demande une modification ou une réparation, corrige d'abord ces problèmes.`
+      : ""
+  }`;
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt(context) },
@@ -175,8 +181,23 @@ ${files.length ? files.map((f) => `- ${f.path} (${f.content.length} caractères)
   let changed = false;
   let label = ctx.message.slice(0, 80);
   let finalText = "";
+  let checks = 0;
 
-  for (let step = 0; step < 14; step += 1) {
+  // Verifies the project; returns a message for the model when something is broken.
+  const verify = async function* (): AsyncGenerator<AgentEvent, string | null> {
+    checks += 1;
+    const problems = await checkBotFiles(await loadFiles());
+    const label = problems.length
+      ? `Vérifié le projet : ${problems.length} problème${problems.length > 1 ? "s" : ""}`
+      : "Vérifié le projet : aucun problème";
+    const detail = problems.length ? problems.join("\n") : "Tous les require() existent et la syntaxe est valide.";
+    await record({ type: "check", label, detail });
+    yield { t: "action", type: "check", label, detail };
+    if (!problems.length || checks > 3) return null;
+    return `Vérification automatique ÉCHOUÉE. Le bot planterait en production :\n${problems.map((p) => `- ${p}`).join("\n")}\nCorrige TOUS ces problèmes maintenant (crée les fichiers manquants avec leur code complet, ou retire les require inutiles), puis appelle finish.`;
+  };
+
+  for (let step = 0; step < 20; step += 1) {
     let text = "";
     let reasoning = "";
     let calls: { id: string; name: string; arguments: string }[] = [];
@@ -218,6 +239,14 @@ ${files.length ? files.map((f) => `- ${f.path} (${f.content.length} caractères)
 
     if (!calls.length) {
       finalText = text.trim() || finalText;
+      if (changed) {
+        const issue = yield* verify();
+        if (issue) {
+          messages.push({ role: "assistant", content: text });
+          messages.push({ role: "user", content: issue });
+          continue;
+        }
+      }
       break;
     }
 
@@ -313,10 +342,15 @@ ${files.length ? files.map((f) => `- ${f.path} (${f.content.length} caractères)
         });
         yield { t: "action", type: "search", label: `Recherche web : ${query}`, detail: result };
       } else if (call.name === "finish") {
-        finalText = args["summary"] ?? text.trim();
-        if (args["label"]) label = args["label"];
-        finished = true;
-        result = "ok";
+        const issue = changed ? yield* verify() : null;
+        if (issue) {
+          result = issue;
+        } else {
+          finalText = args["summary"] ?? text.trim();
+          if (args["label"]) label = args["label"];
+          finished = true;
+          result = "ok";
+        }
       } else {
         result = `Outil inconnu : ${call.name}`;
       }
