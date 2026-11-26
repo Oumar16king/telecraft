@@ -522,6 +522,10 @@ function Versions({ botId }: { botId: string }) {
       void queryClient.invalidateQueries({ queryKey: ["files", botId] });
       void queryClient.invalidateQueries({ queryKey: ["versions", botId] });
       toast.success(`Version ${result.version} restaurée`);
+      if (result.problems.length)
+        toast.warning(
+          `Cette version contient ${result.problems.length} erreur(s) : ${result.problems[0]} — demande à l'IA « répare le bot ».`,
+        );
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -687,6 +691,10 @@ function Connection({
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["bot", bot.id] });
       toast.success(result.username ? `@${result.username} est en ligne` : "Bot en ligne");
+      if (result.problems.length)
+        toast.warning(
+          `Le code du bot contient ${result.problems.length} erreur(s) et ne répondra pas : ${result.problems[0]} — demande à l'IA « répare le bot ».`,
+        );
     },
     onError: (error: Error) => toast.error(error.message),
   });

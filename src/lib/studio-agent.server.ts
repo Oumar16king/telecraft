@@ -361,6 +361,9 @@ ${files.length ? files.map((f) => `- ${f.path} (${f.content.length} caractères)
     if (finished) break;
   }
 
+  // Out of steps without a clean finish: still show the user what is broken.
+  if (changed && checks === 0) yield* verify();
+
   if (!finalText) finalText = "C'est fait.";
 
   if (changed) {

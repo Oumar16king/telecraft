@@ -106,7 +106,9 @@ export const restoreVersion = createServerFn({ method: "POST" })
       files: files as unknown as never,
     });
 
-    return { ok: true, version: version.version, files: files.length };
+    const { checkBotFiles } = await import("./bot-runtime.server");
+    const problems = files.length ? await checkBotFiles(files) : [];
+    return { ok: true, version: version.version, files: files.length, problems };
   });
 
 /* ------------------------------ export .zip ------------------------------ */
@@ -338,7 +340,13 @@ export const connectTelegram = createServerFn({ method: "POST" })
       .update({ webhook_status: "active", bot_username: me.result?.username ?? null })
       .eq("id", bot.id);
 
-    return { username: me.result?.username ?? null, webhookUrl };
+    const { data: files } = await supabase
+      .from("bot_files")
+      .select("path, content")
+      .eq("bot_id", bot.id);
+    const { checkBotFiles } = await import("./bot-runtime.server");
+    const problems = await checkBotFiles(files ?? []);
+    return { username: me.result?.username ?? null, webhookUrl, problems };
   });
 
 export const disconnectTelegram = createServerFn({ method: "POST" })
